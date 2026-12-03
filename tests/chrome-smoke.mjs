@@ -9,15 +9,23 @@ import {once} from 'node:events';
 import test from 'node:test';
 
 test('packaged pages, worker, and IndexedDB operate in an isolated Chrome profile',
-  {skip: !process.env.MOA_CHROME, timeout: 45000}, async () => {
+  {skip: !process.env.MOA_CHROME, timeout: 120000}, async () => {
     const profile = await mkdtemp(join(tmpdir(), 'moa-chrome-'));
     const folder = resolve(process.env.MOA_EXTENSION || 'browser_extension');
     const browser = spawn(process.env.MOA_CHROME, [
       '--headless=new', '--no-first-run', '--disable-sync', '--disable-background-networking',
       '--host-resolver-rules=MAP * ~NOTFOUND', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging',
       '--user-data-dir=' + profile, 'about:blank'
-    ], {windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe']});
+    ], {windowsHide: true, stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe']});
+    let diagnostics = '';
+    browser.stderr.setEncoding('utf8').on('data', chunk => {diagnostics = (diagnostics + chunk).slice(-3000);});
     const exited = once(browser, 'exit');
+    let failure;
+    const failPending = error => {
+      failure = error;
+      for (const receive of pending.values()) receive({error:{message:error.message}});
+      pending.clear();
+    };
     const pending = new Map();
     const orders = [], unexpected = [], routes = [];
     function respondToBroker(request) {
@@ -46,10 +54,14 @@ test('packaged pages, worker, and IndexedDB operate in an isolated Chrome profil
       if (!Object.hasOwn(fixtures, name)) throw Error('unexpected test route');
       return {result: fixtures[name]};
     }
+    browser.stdio[3].on('error', failPending);
+    browser.stdio[4].on('error', failPending);
+    browser.on('exit', (code, signal) => failPending(Error('Chrome exited (' + (signal || code) + ')')));
     let sequence = 0, received = '';
     const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+      if (failure) {reject(failure);return;}
       const id = ++sequence;
-      const timer = setTimeout(() => {pending.delete(id); reject(Error('Chrome timed out on ' + method));}, 8000);
+      const timer = setTimeout(() => {pending.delete(id); reject(Error('Chrome timed out on ' + method));}, 30000);
       pending.set(id, message => {
         clearTimeout(timer);
         if (message.error) reject(Error(method + ': ' + message.error.message)); else resolve(message.result);
@@ -76,6 +88,8 @@ test('packaged pages, worker, and IndexedDB operate in an isolated Chrome profil
       }
     });
     try {
+      // A hosted runner can take several seconds to initialize a cold browser profile.
+      await send('Browser.getVersion');
       const {id} = await send('Extensions.loadUnpacked', {path: folder});
       const origin = 'chrome-extension://' + id + '/';
       async function page(path) {
@@ -90,7 +104,7 @@ test('packaged pages, worker, and IndexedDB operate in an isolated Chrome profil
         return evaluate;
       }
       async function until(read, expected) {
-        for (let i = 0; i < 50; i++) {
+        for (let i = 0; i < 100; i++) {
           if (await read() === expected) return;
           await new Promise(resolve => setTimeout(resolve, 100));
         }
@@ -129,8 +143,7 @@ test('packaged pages, worker, and IndexedDB operate in an isolated Chrome profil
       const {sessionId: tossSession} = await send('Target.attachToTarget', {targetId:tossTab,flatten:true});
       await send('Fetch.enable', {patterns:[{urlPattern:'https://www.tossinvest.com/*'}]}, tossSession);
       await send('Page.navigate', {url:'https://www.tossinvest.com/stocks/mockB/order'}, tossSession);
-      await desk("chrome.runtime.sendMessage({type:'moa-status'})");
-      await until(() => desk("document.getElementById('symbol').value"), 'MSFT');
+      await until(() => desk("chrome.runtime.sendMessage({type:'moa-status'}).then(()=>document.getElementById('symbol').value)"), 'MSFT');
       await desk("document.getElementById('symbol').value='AAPL';document.getElementById('symbol').dispatchEvent(new Event('change'))");
       try {
         await until(async () => (await send('Runtime.evaluate',{expression:'location.pathname',returnByValue:true},tossSession)).result.value, '/stocks/mockA/order');
@@ -148,7 +161,7 @@ test('packaged pages, worker, and IndexedDB operate in an isolated Chrome profil
       const options = await page('options.html');
       assert.equal(await options("chrome.runtime.sendMessage({type:'desk',path:'/api/setup'}).then(r=>r.ok)"), false);
     } catch (error) {
-      console.error(error);
+      console.error(diagnostics);
       throw error;
     } finally {
       if (browser.exitCode === null) {
