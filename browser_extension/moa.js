@@ -27,7 +27,11 @@
       }
     } catch (_) {post({type:'status',connected:false,enabled:false,text:'확장을 다시 연결해 주세요'});}
   });
-  chrome.runtime.onMessage.addListener((message, _sender, respond) => {
+  let tabId;
+  chrome.tabs.getCurrent().then(tab => {tabId = tab?.id; status();});
+  chrome.runtime.onMessage.addListener((event, sender, respond) => {
+    if (event?.type !== 'desk-sync' || sender.id !== chrome.runtime.id || sender.tab || !Number.isInteger(tabId) || event.targetTabId !== tabId) return false;
+    const message = event.message;
     if (message?.type === 'inspect') respond(state());
     else if (message?.type === 'select' && P.symbol(message.symbol)) {
       select(P.symbol(message.symbol)).then(respond); return true;
@@ -39,5 +43,5 @@
       post({type:'status', connected:true, paired:Boolean(result?.paired), enabled:Boolean(result?.enabled),text:result?.text || '확장 메뉴에서 두 탭을 연결해 주세요'});
     } catch (_) {post({type:'status',connected:false,enabled:false,text:'확장을 다시 연결해 주세요'});}
   }
-  status(); setInterval(status,5000);
+  setInterval(status,5000);
 })();

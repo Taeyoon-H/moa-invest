@@ -10,7 +10,7 @@
       const url = new URL(value);
       if (url.username || url.password) return null;
       if (url.protocol === 'https:' && !url.port && ['tossinvest.com','www.tossinvest.com'].includes(url.hostname)) return 'toss';
-      if (url.protocol === 'http:' && url.port === '8765' && ['127.0.0.1','localhost'].includes(url.hostname) && url.pathname === '/') return 'moa';
+      if (url.protocol === 'chrome-extension:' && url.hostname === (globalThis.chrome?.runtime?.id || 'kidibaplcnnchoajokdjnalihnlhhibl') && url.pathname === '/desk.html' && !url.search) return 'moa';
     } catch (_) { /* Not a URL. */ }
     return null;
   }

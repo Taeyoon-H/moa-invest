@@ -21,7 +21,7 @@
     <rect x="56" y="308" width="143" height="30" rx="15" fill="#202633"/>
     <circle cx="73" cy="323" r="4" fill="#61cfb1"/>
     <text x="85" y="328" fill="#c5cfdf" font-size="12">RUNS LOCALLY</text>
-    <text x="216" y="328" fill="#8090a8" font-size="13">Python + Web + Chrome</text>
+    <text x="216" y="328" fill="#8090a8" font-size="13">Chrome Extension</text>
     <rect x="672" y="49" width="474" height="291" rx="18" fill="#17191f" stroke="#313641"/>
     <text x="700" y="86" fill="#8e99ad" font-size="12" font-weight="600" letter-spacing="1.8">SPLIT ORDER</text>
     <rect x="1041" y="67" width="78" height="25" rx="8" fill="#242c3c"/>
