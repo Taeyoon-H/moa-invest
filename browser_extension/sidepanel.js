@@ -1,9 +1,9 @@
-/* The host sees ticker-only messages. Account data and keys stay in the local iframe. */
+/* The host sees ticker-only messages. Account data and keys stay in the extension desk. */
 const $ = id => document.getElementById(id);
-const origin = 'http://127.0.0.1:8765';
+const origin = location.origin;
 let windowId, ready=false, enabled=true, running=false, navigating=false, generation=0;
 let target=null, lastApplied='', pending=null;
-// about:blank and failed navigations belong to Chrome, not the local server.
+// about:blank and failed navigations belong to Chrome, not the desk.
 // Only the child can confirm its origin; iframe load alone is not sufficient.
 const send = data => {
   if (!ready) return;
@@ -67,14 +67,10 @@ async function reload(settings=false) {
   frame.removeAttribute('src');
   previous.replaceWith(frame);
   $('offline').hidden=false;
-  $('launch-status').textContent='PC의 모아 서버에 연결하고 있어요…';
+  $('launch-status').textContent='투자 화면을 열고 있어요…';
   await chrome.runtime.sendMessage({type:'panel-refresh'}).catch(()=>{});
   if ($('desk')!==frame) return;
-  const result=await MoaLauncher.ensure();
-  if ($('desk')!==frame) return;
-  if(!result.ok) $('launch-status').textContent=result.text;
-  // Also support a manually started server when the native helper is absent.
-  frame.src=origin+'/panel'+(settings ? '#settings' : '');
+  frame.src=origin+'/desk.html?panel'+(settings ? '#settings' : '');
 }
 $('sync').addEventListener('click',toggle);
 $('settings').addEventListener('click',()=>{ if(ready) send({type:'open-settings'}); else reload(true); });

@@ -1,9 +1,9 @@
 /* Only selected ticker/status cross the extension iframe boundary. */
 (() => {
-  if (location.pathname !== '/panel' || window.parent === window) return;
+  if (location.search !== '?panel' || window.parent === window) return;
   document.body.classList.add('panel-mode');
-  document.querySelector('.brand').href='/panel';
-  const origin = 'chrome-extension://kidibaplcnnchoajokdjnalihnlhhibl';
+  document.querySelector('.brand').href='desk.html?panel';
+  const origin = location.origin;
   window.addEventListener('message', event => {
     const m=event.data;
     if (event.source === window.parent && event.origin === origin && m?.channel === 'moa-panel') {

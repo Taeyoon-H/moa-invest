@@ -44,7 +44,7 @@ $('close-panel').addEventListener('click',()=>{
   chrome.sidePanel.close({windowId:currentWindowId}).then(()=>window.close()).catch(()=>{$('status').textContent='열린 모아 패널이 없어요.';});
 });
 $('open-tab').addEventListener('click',async()=>{
-  await chrome.tabs.create({url:chrome.runtime.getURL('launch.html'),windowId:currentWindowId});
+  await chrome.tabs.create({url:chrome.runtime.getURL('desk.html'),windowId:currentWindowId});
   window.close();
 });
 $('guide').addEventListener('click',()=>chrome.runtime.openOptionsPage());

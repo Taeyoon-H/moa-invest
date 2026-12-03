@@ -7,7 +7,7 @@ const Resolver=require('../browser_extension/resolver.js');
 
 test('origins, tickers and stock paths are tightly scoped',()=>{
   assert.equal(P.kind('https://www.tossinvest.com/stocks/AMX0250724002/order'),'toss');
-  assert.equal(P.kind('http://127.0.0.1:8765/#buy'),'moa');
+  assert.equal(P.kind('chrome-extension://kidibaplcnnchoajokdjnalihnlhhibl/desk.html#buy'),'moa');
   for(const url of ['https://tossinvest.com.evil.test/','http://tossinvest.com/','https://tossinvest.com:8888/', 'http://localhost:8766/','http://localhost:8765/api/setup','http://x@localhost:8765/']) assert.equal(P.kind(url),null);
   assert.equal(P.stockPath('https://tossinvest.com/stocks/AMX0250724002/order?x=1'),'/stocks/AMX0250724002/order');
   assert.equal(P.stockPath('https://tossinvest.com/account'),null);
@@ -17,7 +17,7 @@ test('origins, tickers and stock paths are tightly scoped',()=>{
 });
 function background() {
   const local={},session={},sent=[],fetched=[];
-  const tabs=new Map([[1,{id:1,active:true,windowId:10,url:'https://www.tossinvest.com/stocks/one/order'}],[2,{id:2,windowId:10,url:'http://127.0.0.1:8765/'}],[3,{id:3,windowId:10,url:'https://www.tossinvest.com/stocks/two/order'}]]);
+  const tabs=new Map([[1,{id:1,active:true,windowId:10,url:'https://www.tossinvest.com/stocks/one/order'}],[2,{id:2,windowId:10,url:'chrome-extension://kidibaplcnnchoajokdjnalihnlhhibl/desk.html'}],[3,{id:3,windowId:10,url:'https://www.tossinvest.com/stocks/two/order'}]]);
   let listener,removed;
   const model={symbol:'GOOW',symbols:['GOOW','TLT'],links:[],busy:false,networkStatus:0,beforeFetch:null};
   const area=data=>({get:async key=>({[key]:data[key]}),set:async values=>Object.assign(data,values),remove:async key=>{delete data[key];}});
@@ -32,6 +32,7 @@ function background() {
       return {ok:true};
     }
   }};
+  chrome.runtime.sendMessage=event=>chrome.tabs.sendMessage(event.targetTabId,event.message);
   const context=vm.createContext({chrome,MoaSync:P,MoaStockResolver:Resolver,importScripts(){},fetch:async(url,options)=>{
     fetched.push({url,options});
     if (model.beforeFetch) await model.beforeFetch();
@@ -87,7 +88,8 @@ test('unpaired tabs, iframes and unrelated origins cannot change the connection'
 });
 test('stale routes and stale input are ignored; busy Moa asks for retry',async()=>{
   const h=background();await h.cache();await h.pair();h.model.busy=true;
-  const result=await h.send({type:'toss-route',path:'/stocks/one/order',links:[]},h.sender(1));
+  h.tabs.get(1).url='https://www.tossinvest.com/stocks/two/order';
+  const result=await h.send({type:'toss-route',path:'/stocks/two/order',links:[]},h.sender(1));
   assert.equal(result.retry,true);
   const count=h.sent.length;
   await h.send({type:'toss-route',path:'/stocks/old/order',links:[]},h.sender(1));
@@ -102,6 +104,14 @@ test('changed or closed paired tabs stop forwarding',async()=>{
   h.removed(1);
   await h.send({type:'list'}); // Drain the serialized event queue.
   assert.equal(h.session.pair,undefined);
+});
+test('a duplicate Toss route preserves a ticker the user has just changed in the desk',async()=>{
+  const h=background();await h.pair();
+  h.model.symbol='TLT';
+  await h.send({type:'toss-route',path:'/stocks/one/order'},h.sender(1));
+  assert.equal(h.model.symbol,'TLT');
+  await h.send({type:'moa-select',symbol:'TLT'},h.sender(2));
+  assert.equal(P.stockPath(h.tabs.get(1).url),'/stocks/two/order');
 });
 
 test('uncached ticker and route resolve automatically without any manual mapping',async()=>{
@@ -159,9 +169,9 @@ function app() {
   function node(){return {value:'',textContent:'',children:[],dataset:{},handlers:{},classList:{toggle(){},remove(){}},parentElement:{classList:{toggle(){},remove(){}}},addEventListener(name,fn){this.handlers[name]=fn;},setAttribute(){},append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},close(){this.open=false;},showModal(){this.open=true;},focus(){}};}
   const get=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);};
   const window={addEventListener:(type,fn)=>{listeners[type]=fn;},postMessage:message=>posts.push(message)};
-  const context=vm.createContext({window,location:{origin:'http://127.0.0.1:8765'},document:{getElementById:get,querySelectorAll:()=>[],createElement:node,createTextNode:()=>node()},Intl,Date,console,setTimeout(){},clearTimeout(){},setInterval(){},fetch:(path,options)=>{requests.push({path,options});return new Promise(()=>{});},matchMedia:()=>({matches:false})});
-  vm.runInContext(fs.readFileSync('order_ui/static/app.js','utf8'),context);
-  const send=data=>listeners.message({source:window,origin:'http://127.0.0.1:8765',data:{channel:'moa-symbol-sync',source:'extension',requestId:'test',...data}});
+  const context=vm.createContext({chrome:{storage:{onChanged:{addListener(){}}},runtime:{sendMessage:async message=>{requests.push(message);return {ok:false};}}},window,location:{origin:'chrome-extension://kidibaplcnnchoajokdjnalihnlhhibl'},document:{getElementById:get,querySelectorAll:()=>[],createElement:node,createTextNode:()=>node()},Intl,Date,console,setTimeout(){},clearTimeout(){},setInterval(){},fetch:(path,options)=>{requests.push({path,options});return new Promise(()=>{});},matchMedia:()=>({matches:false})});
+  vm.runInContext(fs.readFileSync('browser_extension/desk.js','utf8'),context);
+  const send=data=>listeners.message({source:window,origin:'chrome-extension://kidibaplcnnchoajokdjnalihnlhhibl',data:{channel:'moa-symbol-sync',source:'extension',requestId:'test',...data}});
   return {get,context,posts,requests,send,listeners,window};
 }
 test('incoming selection closes stale preview, keeps amount/side, and sends no order requests',()=>{
@@ -220,18 +230,18 @@ test('panel iframe bridge trusts only the fixed extension parent and sends ticke
   const hash=require('node:crypto').createHash('sha256').update(Buffer.from(manifest.key,'base64')).digest('hex').slice(0,32);
   const id=[...hash].map(c=>String.fromCharCode(97+parseInt(c,16))).join('');
   const origin='chrome-extension://'+id;
-  assert.ok(fs.readFileSync('order_ui/extension.py','utf8').includes(origin));
+  assert.equal(P.kind(origin+'/desk.html'),'moa');
   let listener,opened=0;const local=[],parentMessages=[];
   const parent={postMessage:(message,target)=>parentMessages.push({message,target})};
   const win={parent,addEventListener:(_,fn)=>{listener=fn;},postMessage:message=>local.push(message)};
-  const context=vm.createContext({window:win,parent,location:{pathname:'/panel',origin:'http://127.0.0.1:8765'},document:{body:{classList:{add(){}}},querySelector:()=>({}),getElementById:()=>({click(){opened++;}})}});
-  vm.runInContext(fs.readFileSync('order_ui/static/panel-bridge.js','utf8'),context);
+  const context=vm.createContext({window:win,parent,location:{search:'?panel',origin},document:{body:{classList:{add(){}}},querySelector:()=>({}),getElementById:()=>({click(){opened++;}})}});
+  vm.runInContext(fs.readFileSync('browser_extension/panel-bridge.js','utf8'),context);
   const data={channel:'moa-panel',type:'select',symbol:'TLT',requestId:'r',clientSecret:'must-not-cross'};
   listener({source:parent,origin:'https://www.tossinvest.com',data});
   listener({source:{},origin,data});assert.equal(local.length,0);
   listener({source:parent,origin,data});assert.equal(local.length,1);assert.equal(local[0].symbol,'TLT');assert.equal(local[0].clientSecret,undefined);
   listener({source:parent,origin,data:{channel:'moa-panel',type:'open-settings'}});assert.equal(opened,1);
-  listener({source:win,origin:'http://127.0.0.1:8765',data:{channel:'moa-symbol-sync',source:'page',type:'selected',symbol:'AAPL',account:'must-not-cross'}});
+  listener({source:win,origin:'chrome-extension://kidibaplcnnchoajokdjnalihnlhhibl',data:{channel:'moa-symbol-sync',source:'page',type:'selected',symbol:'AAPL',account:'must-not-cross'}});
   assert.equal(parentMessages.at(-1).message.symbol,'AAPL');assert.equal(parentMessages.at(-1).message.account,undefined);
   assert.ok(parentMessages.every(m=>m.target===origin));
 });

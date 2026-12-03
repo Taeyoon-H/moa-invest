@@ -1,4 +1,3 @@
-/* Browser adapter only: all pricing, validation and order execution live in Python. */
 const $ = id => document.getElementById(id);
 let side = 'BUY';
 let basis = 'AMOUNT';
@@ -18,16 +17,9 @@ function toast(message) {
   toastTimer = setTimeout(() => {$('toast').hidden = true;}, 9000);
 }
 async function api(path, body) {
-  const headers = {'X-Requested-With':'fractional-buy'};
-  if (body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-    headers['X-CSRF-Token'] = setup?.csrfToken || '';
-  }
-  const response = await fetch(path, {method:body === undefined ? 'GET' : 'POST', headers,
-    body:body === undefined ? undefined : JSON.stringify(body)});
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || '요청에 실패했어요.');
-  return result;
+  const response = await chrome.runtime.sendMessage({type: 'desk', path, body});
+  if (!response?.ok) throw new Error(response?.error || '확장 연결을 확인해 주세요.');
+  return response.value;
 }
 function invalidate() {
   revision += 1;
@@ -134,7 +126,7 @@ function ready() {
   const connected = Boolean(setup?.configured && $('account').value);
   $('preview-button').disabled = !connected || busy;
   $('broker-orders').disabled = !connected || busy;
-  $('mode-toggle').disabled = !setup || busy || modeUpdating;
+  $('mode-toggle').disabled = !setup?.configured || busy || modeUpdating;
   $('preview-button').textContent = busy ? '처리하고 있어요…' : connected ? '주문 미리보기' : '계좌 연결 후 미리보기';
 }
 function renderMode() {
@@ -240,28 +232,31 @@ async function history() {
   if (historyBusy) return;
   historyBusy = true; $('refresh-history').disabled = true;
   try {
-    const [data, legacy] = await Promise.all([api('/api/batches/history'), api('/api/history')]);
+    const data = await api('/api/batches/history');
     const container = $('history-list'); container.replaceChildren();
-    if (!data.items.length && !legacy.items.length) {
+    if (!data.items.length) {
       const empty = document.createElement('div'); empty.className = 'empty-state';
       const title = document.createElement('strong'); title.textContent = '아직 전송한 주문이 없어요';
       const text = document.createElement('p'); text.textContent = '분할 주문을 시작하면 접수 진행 상황이 표시돼요.';
       empty.append(title,text); container.append(empty);
     }
     const labels = {RUNNING:'순차 전송 중', STOPPING:'중단 요청 중', STOPPED:'남은 주문 중단', SUBMITTED:'모두 접수', UNKNOWN:'결과 확인 필요', INTERRUPTED:'실행 중단 · 확인 필요', SUBMITTING:'전송 결과 확인 필요', REJECTED:'거절로 중단'};
-    for (const item of [...data.items, ...legacy.items]) {
-      const p = item.preview; const batch = Boolean(item.batchId);
+    for (const item of data.items) {
+      const p = item.preview;
       const row = document.createElement('div'); row.className = 'history-row';
       const meta = document.createElement('div'); meta.className = 'history-meta';
       const title = document.createElement('strong');
-      title.textContent = `${p.symbol} · ${p.side === 'SELL' ? '매도' : '매수'} · ${p.basis === 'QUANTITY' ? p.targetQuantity+'주' : usd(p.totalOrderAmount || p.orderAmount)}`;
+      title.textContent = `${p.symbol} · ${p.side === 'SELL' ? '매도' : '매수'} · ${p.basis === 'QUANTITY' ? p.targetQuantity+'주' : usd(p.totalOrderAmount)}`;
       const progress = document.createElement('p');
-      progress.textContent = batch ? `${item.submittedOrderCount.toLocaleString()}건 접수 / ${p.split.orderCount.toLocaleString()}건 계획${p.exactQuantity ? ' (예상)' : ''} · ${p.exactQuantity ? item.submittedQuantity+'주' : usd(item.submittedAmount)} 접수 요청` : '이전 단건 주문';
+      progress.textContent = `${item.submittedOrderCount.toLocaleString()}건 접수 / ${p.split.orderCount.toLocaleString()}건 계획${p.exactQuantity ? ' (예상)' : ''} · ${p.exactQuantity ? item.submittedQuantity+'주' : usd(item.submittedAmount)} 접수 요청`;
       const text = document.createElement('p'); text.textContent = item.message || item.result?.message || '토스증권 주문 내역에서 체결 상태를 확인해 주세요.';
       meta.append(title,progress,text);
+      if (item.state === 'UNKNOWN' && item.pending) {
+        meta.append(detailLine('확인할 주문', String(item.pending.sequence) + '번째 · ' + item.pending.payload.clientOrderId));
+      }
       const state = document.createElement('span'); state.className = 'history-state' + (['UNKNOWN','INTERRUPTED','SUBMITTING'].includes(item.state) ? ' unknown' : ''); state.textContent = labels[item.state] || item.state;
       row.append(meta,state);
-      if (batch && ['RUNNING','STOPPING'].includes(item.state)) {
+      if (['RUNNING','STOPPING'].includes(item.state)) {
         const stop = document.createElement('button'); stop.className = 'stop-button'; stop.textContent = '남은 주문 중단'; stop.disabled = item.state === 'STOPPING';
         stop.addEventListener('click', async () => {
           stop.disabled = true;
@@ -438,8 +433,8 @@ async function openCredentials() {
   try {
     credentialState = await api('/api/credentials');
     $('save-credentials').disabled = !credentialState.supported;
-    $('credential-status').textContent = !credentialState.supported ? '화면에서 키 저장은 Windows에서 지원해요.' : credentialState.needsRecovery ? '이전 저장이 완료되지 않았어요. 키를 다시 등록하면 복구할 수 있어요.' : credentialState.configured ? `${credentialState.source} 사용 중 · 저장된 키는 다시 표시하지 않아요.` : '아직 등록된 키가 없어요.';
-  } catch (_) { $('credential-status').textContent = '서버를 업데이트하고 다시 실행해 주세요.'; }
+    $('credential-status').textContent = credentialState.configured ? `${credentialState.source} 사용 중 · 저장된 키는 다시 표시하지 않아요.` : '아직 등록된 키가 없어요.';
+  } catch (_) { $('credential-status').textContent = '확장을 새로고침하고 키 설정을 다시 열어 주세요.'; }
 }
 $('guide-button').addEventListener('click', openCredentials);
 $('guide').addEventListener('close', () => $('credential-form').reset());
@@ -454,10 +449,7 @@ $('credential-form').addEventListener('submit', async event => {
   let payload = {clientId:$('client-id').value, clientSecret:$('client-secret').value, expectedRevision:credentialState.revision};
   $('credential-form').reset();
   try {
-    const response = await fetch('/api/credentials', {method:'POST', headers:{'Content-Type':'application/json','X-Requested-With':'fractional-buy','X-CSRF-Token':credentialState.csrfToken},body:JSON.stringify(payload)});
-    payload = null;
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || '저장에 실패했어요.');
+    await api('/api/credentials', payload);
     $('guide').close(); toast('API 키를 저장했어요. 실주문은 꺼진 상태로 연결돼요.');
   } catch (error) {
     $('credential-status').textContent = error.message;
@@ -503,6 +495,9 @@ $('broker-orders').addEventListener('click', async () => {
 setInterval(updateSubmit, 1000);
 setInterval(syncMode, 5000);
 setInterval(history, 2500);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'session' && changes.lastOrderUpdate) history();
+});
 window.addEventListener('focus', syncMode);
 connect(); history();
 setInterval(() => { if (!document.hidden && setup?.configured) refreshHoldings(); }, 30000);
