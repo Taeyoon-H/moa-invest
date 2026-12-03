@@ -31,6 +31,11 @@ test('packaged pages, worker, and IndexedDB operate in an isolated Chrome profil
     function respondToBroker(request) {
       const url = new URL(request.url), path = url.pathname;
       routes.push(request.method + ' ' + path);
+      if (url.origin === 'https://production.dataviz.cnn.io') {
+        const headers = Object.keys(request.headers).map(key=>key.toLowerCase());
+        if (request.method !== 'GET' || request.postData || headers.some(key => ['authorization','cookie','x-tossinvest-account'].includes(key))) throw Error('private data in market index request');
+        return {fear_and_greed:{score:62.1, rating:'greed', timestamp:new Date().toISOString()}};
+      }
       if (url.origin === 'https://wts-info-api.tossinvest.com') {
         const code = path.split('/').at(-1);
         const symbol = ({mockA:'AAPL', mockB:'MSFT', AAPL:'AAPL', MSFT:'MSFT'})[code];
@@ -121,7 +126,12 @@ test('packaged pages, worker, and IndexedDB operate in an isolated Chrome profil
       const worker = targetInfos.find(t => t.url === origin + 'worker.mjs' && t.type === 'service_worker');
       assert.ok(worker);
       const {sessionId: workerSession} = await send('Target.attachToTarget', {targetId:worker.targetId,flatten:true});
-      await send('Fetch.enable', {patterns:[{urlPattern:'https://openapi.tossinvest.com/*'},{urlPattern:'https://wts-info-api.tossinvest.com/*'}]}, workerSession);
+      await desk("chrome.runtime.sendMessage({type:'desk',path:'/api/market-index'})");
+      await send('Fetch.enable', {patterns:[{urlPattern:'https://production.dataviz.cnn.io/*'},{urlPattern:'https://openapi.tossinvest.com/*'},{urlPattern:'https://wts-info-api.tossinvest.com/*'}]}, workerSession);
+      await desk("chrome.storage.session.remove('cnnMarketIndex').then(()=>refreshMarketIndex())");
+      assert.equal(await desk("document.getElementById('market-index').textContent"), '62 / 100 · 탐욕');
+      const options = await page('options.html');
+      await options("globalThis.sawKey=false;chrome.runtime.onMessage.addListener(m=>{if(m?.body?.clientSecret || m?.credentials?.clientSecret) globalThis.sawKey=true})");
       await desk("document.getElementById('client-id').value='fixture';document.getElementById('client-secret').value='fixture';document.getElementById('credential-form').requestSubmit()");
       try {
         await until(() => desk("document.querySelector('.holding-row')?.dataset.symbol"), 'AAPL');
@@ -155,10 +165,18 @@ test('packaged pages, worker, and IndexedDB operate in an isolated Chrome profil
       const panel = await page('sidepanel.html');
       await until(() => panel("document.querySelector('#desk')?.contentDocument?.querySelector('#mode')?.textContent"), '실주문 모드');
       await until(() => panel("document.querySelector('#offline')?.hidden"), true);
+      const child = "document.querySelector('#desk').contentDocument";
+      await panel(child + ".getElementById('guide-button').click()");
+      await until(() => panel(child + ".getElementById('save-credentials').disabled"), false);
+      await panel("(()=>{const doc=" + child + ";doc.getElementById('client-id').value='panel-fixture';doc.getElementById('client-secret').value='panel-fixture';doc.getElementById('credential-form').requestSubmit()})()");
+      await until(() => panel(child + ".getElementById('guide').open"), false);
+      await until(() => panel(child + ".getElementById('mode').textContent"), '미리보기 전용');
+      assert.equal(orders.length, 2);
       const demo = await page('demo.html');
       await until(() => demo("document.getElementById('plan')?.textContent.includes('12회')"), true);
       assert.deepEqual(unexpected, []);
-      const options = await page('options.html');
+      assert.equal(await options("globalThis.sawKey"), false);
+      assert.equal(await desk("document.getElementById('client-secret').value"), '');
       assert.equal(await options("chrome.runtime.sendMessage({type:'desk',path:'/api/setup'}).then(r=>r.ok)"), false);
     } catch (error) {
       console.error(diagnostics);

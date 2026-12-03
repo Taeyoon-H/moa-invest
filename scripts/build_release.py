@@ -13,7 +13,7 @@ from scripts.check_public_tree import violations
 
 EXTENSION_ORIGIN = 'chrome-extension://kidibaplcnnchoajokdjnalihnlhhibl'
 EXTENSION_FILES = '''manifest.json background.js protocol.js resolver.js toss.js moa.js
-popup.html popup.js popup.css sidepanel.html sidepanel.js sidepanel.css worker.mjs
+popup.html popup.js popup.css sidepanel.html sidepanel.js sidepanel.css worker.mjs sentiment.mjs
 trading/ledger.mjs trading/broker.mjs trading/service.mjs trading/decimal.mjs
 desk.html desk.js desk.css theme.js panel-bridge.js options.html guide.css demo.html demo.js
 icons/moa-16.png icons/moa-32.png icons/moa-48.png icons/moa-128.png'''.split()
@@ -32,7 +32,7 @@ def checked_extension(root):
         raise ValueError('Extension identity mismatch')
     if set(manifest['permissions']) != {'storage', 'sidePanel'}:
         raise ValueError('Review changed permissions before packaging')
-    expected = {'https://tossinvest.com/*', 'https://www.tossinvest.com/*', 'https://wts-info-api.tossinvest.com/*', 'https://openapi.tossinvest.com/*'}
+    expected = {'https://tossinvest.com/*', 'https://www.tossinvest.com/*', 'https://wts-info-api.tossinvest.com/*', 'https://openapi.tossinvest.com/*', 'https://production.dataviz.cnn.io/*'}
     if set(manifest['host_permissions']) != expected or manifest.get('externally_connectable') or manifest.get('web_accessible_resources'):
         raise ValueError('Review changed host/message permissions before packaging')
     result = {}

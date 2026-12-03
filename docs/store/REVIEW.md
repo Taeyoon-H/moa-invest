@@ -8,6 +8,7 @@
 | `sidePanel` | 토스 탭 옆에 확장 투자 화면 표시 |
 | `tossinvest.com`, `www.tossinvest.com` | 종목 경로 확인 및 연결된 종목으로 이동 |
 | `wts-info-api.tossinvest.com` | 공개 티커·종목 코드 변환 |
+| `production.dataviz.cnn.io` | 미국 시장 공포·탐욕지수, 등급, 관측 시각 조회 |
 | `openapi.tossinvest.com` | OAuth 인증, 계좌·자산·시세 조회, 사용자가 승인한 주문 전송 |
 
 개인정보 신고에는 인증 정보, 금융 정보와 토스 탭의 종목 선택 처리를 반영합니다. 키와 주문 기록은 확장 프로필에 보관합니다. [개인정보 안내](../../PRIVACY.md)

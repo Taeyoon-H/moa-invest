@@ -24,10 +24,11 @@ export class BrokerError extends Error {
 }
 
 export class Broker {
-  constructor(credentials, {request = globalThis.fetch.bind(globalThis), tokens, revision} = {}) {
+  constructor(credentials, {request = globalThis.fetch.bind(globalThis), tokens, revision, provisional = false} = {}) {
     this.credentials = credentials;
     this.request = request;
     this.tokens = tokens;
+    this.provisional = provisional;
     this.revision = revision;
   }
 
@@ -47,7 +48,7 @@ export class Broker {
   }
 
   async issueToken(rejected) {
-    const cached = this.cachedToken ?? (await this.tokens?.get('brokerToken'))?.brokerToken;
+    const cached = this.cachedToken ?? (this.provisional ? null : (await this.tokens?.get('brokerToken'))?.brokerToken);
     if (cached && cached.revision === this.revision && cached.value !== rejected && cached.expires > Date.now() + 30000)
       return cached.value;
     const response = await this.fetch('/oauth2/token', {method: 'POST', body: new URLSearchParams({
@@ -58,8 +59,14 @@ export class Broker {
     if (typeof data.access_token !== 'string' || !data.access_token || !(Number(data.expires_in) > 0))
       throw Error('토스증권 인증 응답을 확인할 수 없습니다.');
     this.cachedToken = {revision: this.revision, value: data.access_token, expires: Date.now() + 1000 * Number(data.expires_in)};
-    await this.tokens?.set({brokerToken: this.cachedToken});
+    if (!this.provisional) await this.tokens?.set({brokerToken: this.cachedToken});
     return this.cachedToken.value;
+  }
+
+  async enableSessionCache() {
+    this.provisional = false;
+    // Registration has already committed. A session-cache failure only costs a future token refresh.
+    if (this.cachedToken && this.tokens) await this.tokens.set({brokerToken: this.cachedToken}).catch(() => {});
   }
 
   async call(path, {account, query, order} = {}) {

@@ -29,6 +29,7 @@ function desk() {
   let time = Date.now();
   const transaction = ledger(), sent = [], hooks = {};
   const broker = {
+    enableSessionCache: async () => {},
     accounts: async () => [{accountSeq: '1', label: '종합매매 · 0001'}],
     price: async () => decimal(hooks.price || '200.0001'),
     call: async (route, options) => {
@@ -47,7 +48,7 @@ function desk() {
     delay: async () => {if (hooks.delay) await hooks.delay();}});
   const service = create();
   const api = (path, body) => service.dispatch('/api/' + path, body);
-  const register = async () => api('credentials', {clientId: 'fixture', clientSecret: 'fixture-secret',
+  const register = async () => service.register({clientId: 'fixture', clientSecret: 'fixture-secret',
     expectedRevision: (await api('credentials')).revision});
   const enable = async () => api('execution-mode', {enabled: true, expectedRevision: (await api('execution-mode')).modeRevision});
   const preview = (extra = {}) => api('batches/preview', {side: 'BUY', basis: 'AMOUNT', value: '19.01', symbol: 'AAPL', accountSeq: '1', ...extra});
@@ -193,4 +194,22 @@ test('broker credentials go only to the fixed OAuth endpoint, and order failures
     assert.equal(options.redirect, 'error');
   }
   assert.equal(calls[2].options.headers['X-Tossinvest-Account'], '1');
+});
+
+test('validation tokens remain in memory until the verified credentials commit', async () => {
+  const writes = [];
+  const tokens = {get: async () => assert.fail('unregistered keys must not read the shared token'), set: async value => writes.push(value)};
+  const broker = new Broker({clientId:'fixture', clientSecret:'fixture'}, {revision:'new', provisional:true, tokens,
+    request: async url => url.endsWith('/oauth2/token') ? Response.json({access_token:'example', expires_in:3600}) : Response.json({result:[]})});
+  assert.deepEqual(await broker.accounts(), []);
+  assert.equal(writes.length, 0);
+  await broker.enableSessionCache();
+  assert.equal(writes[0].brokerToken.revision, 'new');
+  assert.equal(writes.length, 1);
+});
+
+test('desk RPC only returns credential status and rejects a registration body', async () => {
+  const d = desk();
+  await assert.rejects(d.api('credentials', {clientId:'fixture', clientSecret:'fixture', expectedRevision:''}), /등록 화면/);
+  assert.equal((await d.api('credentials')).configured, false);
 });

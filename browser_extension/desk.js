@@ -424,6 +424,23 @@ document.querySelectorAll('[data-close]').forEach(button => button.addEventListe
 $('review').addEventListener('cancel', event => { if (busy) event.preventDefault(); });
 let credentialState = null;
 let credentialSaving = false;
+async function registerCredentials(credentials) {
+  const worker = (await navigator.serviceWorker.getRegistration())?.active;
+  if (worker?.scriptURL !== chrome.runtime.getURL('worker.mjs')) throw Error('확장을 새로고침한 뒤 다시 시도해 주세요.');
+  const {port1, port2} = new MessageChannel();
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error('등록 결과를 확인하지 못했습니다. 키 설정을 다시 열어 주세요.')), 90000);
+      port1.onmessage = ({data}) => {
+        clearTimeout(timer);
+        if (data?.ok === true) resolve();
+        else reject(Error(data?.error || '키를 등록하지 못했습니다.'));
+      };
+      try { worker.postMessage({type: 'register-credentials', credentials}, [port2]); }
+      catch (error) { clearTimeout(timer); reject(error); }
+    });
+  } finally { port1.close(); port2.close(); }
+}
 async function openCredentials() {
   if (credentialSaving) return;
   $('credential-form').reset();
@@ -449,7 +466,7 @@ $('credential-form').addEventListener('submit', async event => {
   let payload = {clientId:$('client-id').value, clientSecret:$('client-secret').value, expectedRevision:credentialState.revision};
   $('credential-form').reset();
   try {
-    await api('/api/credentials', payload);
+    await registerCredentials(payload);
     $('guide').close(); toast('API 키를 저장했어요. 실주문은 꺼진 상태로 연결돼요.');
   } catch (error) {
     $('credential-status').textContent = error.message;
@@ -499,5 +516,20 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'session' && changes.lastOrderUpdate) history();
 });
 window.addEventListener('focus', syncMode);
-connect(); history();
+async function refreshMarketIndex() {
+  const display = $('market-index'), detail = $('market-index-time');
+  try {
+    const {value, unavailable} = await api('/api/market-index');
+    if (!value) throw Error();
+    display.textContent = value.score + ' / 100 · ' + value.rating;
+    const asOf = new Intl.DateTimeFormat('ko-KR', {dateStyle:'short', timeStyle:'short', timeZone:'Asia/Seoul'}).format(value.asOf);
+    detail.textContent = (unavailable ? '갱신 실패 · 마지막 값 ' : '기준 ') + asOf + ' KST';
+  } catch {
+    display.textContent = '조회 불가';
+    detail.textContent = 'CNN 원문에서 확인하세요.';
+  }
+}
+connect(); history(); refreshMarketIndex();
+setInterval(() => { if (!document.hidden) refreshMarketIndex(); }, 5 * 60000);
+window.addEventListener('focus', refreshMarketIndex);
 setInterval(() => { if (!document.hidden && setup?.configured) refreshHoldings(); }, 30000);

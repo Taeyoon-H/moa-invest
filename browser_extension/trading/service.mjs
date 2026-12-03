@@ -67,7 +67,7 @@ export class DeskService {
         await tx.set('mode', {executionEnabled: false, modeRevision: (await modeOf(tx)).modeRevision + 1});
       }, true);
       const pair = {clientId, clientSecret}, revision = crypto.randomUUID();
-      const broker = this.makeBroker(pair, revision);
+      const broker = this.makeBroker(pair, revision, true);
       if (!(await broker.accounts()).length) throw Error('종합매매 계좌를 확인할 수 없습니다.');
       const encrypted = await seal(pair);
       await this.tx(async tx => {
@@ -75,6 +75,7 @@ export class DeskService {
         await tx.set('credentialRevision', revision);
       }, true);
       this.client = {broker, revision};
+      await broker.enableSessionCache();
       return {saved: true};
     } finally { this.registering = false; }
   }
@@ -244,7 +245,9 @@ export class DeskService {
     await this.ready;
     const [route, search] = path.split('?'), query = new URLSearchParams(search), account = query.get('account');
     switch (route) {
-      case '/api/credentials': return body ? this.register(body) : this.credentials();
+      case '/api/credentials':
+        if (body !== undefined && body !== null) throw Error('키 등록 화면에서 다시 시도해 주세요.');
+        return this.credentials();
       case '/api/execution-mode': return this.mode(body);
       case '/api/setup': {
         const status = await this.credentials(), mode = await this.mode();

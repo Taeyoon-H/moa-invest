@@ -12,7 +12,8 @@
     "https://tossinvest.com/*",
     "https://www.tossinvest.com/*",
     "https://wts-info-api.tossinvest.com/*",
-    "https://openapi.tossinvest.com/*"
+    "https://openapi.tossinvest.com/*",
+    "https://production.dataviz.cnn.io/*"
   ],
   "background": {
     "service_worker": "worker.mjs",
@@ -47,7 +48,7 @@
     "open_in_tab": true
   },
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; connect-src 'self' https://wts-info-api.tossinvest.com https://openapi.tossinvest.com"
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; connect-src 'self' https://wts-info-api.tossinvest.com https://openapi.tossinvest.com https://production.dataviz.cnn.io"
   },
   "icons": {
     "16": "icons/moa-16.png",
